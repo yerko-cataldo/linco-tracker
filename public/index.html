@@ -3950,15 +3950,77 @@ function studyInfo(b){
   }
   return txt;
 }
+/* Udemy: la extensión de Chrome de tools/udemy/ (ver su README) abre el curso en una pestaña de fondo, lee el temario y tu avance con
+   tu sesión de Udemy y lo devuelve por window.postMessage. b.udemy es el link del curso; al actualizar, b.secs pasa a ser el temario
+   de Udemy en lecciones (clases, cuestionarios y prácticas) con sus minutos y las completas de cada sección (secs[].done), b.current
+   el total de completas y b.udemyNext la siguiente por hacer. Si el avance subió y el curso ya estaba en lecciones, la diferencia queda
+   registrada hoy como avance (sin minutos), para que el ritmo y el plan la cuenten. */
+const udemyExt = () => document.documentElement.dataset.lincoyanUdemy || "";
+function udemyUrl(s){
+  const m = String(s || "").trim().match(/^(?:https?:\/\/)?([a-z0-9-]+\.)?udemy\.com\/course\/([a-z0-9_-]+)/i);
+  return m ? `https://${(m[1] || "www.").toLowerCase()}udemy.com/course/${m[2].toLowerCase()}/` : null;
+}
+function udemyAsk(url){
+  return new Promise((res, rej) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const end = () => { window.removeEventListener("message", on); clearTimeout(t); };
+    const on = e => { const m = e.data; if (!m || m.src !== "lincoyan-udemy" || m.id !== id) return; end(); res(m.result); };
+    const t = setTimeout(() => { end(); rej(new Error("timeout")); }, 120000);
+    window.addEventListener("message", on);
+    window.postMessage({src: "lincoyan", type: "udemy-sync", id, url}, location.origin);
+  });
+}
+const UDEMY_ERR = {
+  login: "Udemy no me dejó ver el curso: inicia sesión en la pestaña que abrí (con la cuenta donde lo tienes) y vuelve a tocar el botón.",
+  challenge: "Udemy pidió una verificación: complétala en la pestaña que abrí y vuelve a tocar el botón.",
+  notfound: "No encontré ese curso entre tus cursos de Udemy. Revisa el link con Editar.",
+  url: "El link no es de un curso de Udemy (udemy.com/course/…). Corrígelo con Editar.",
+  timeout: "Udemy no respondió a tiempo. Vuelve a intentarlo."};
+const udemyBusy = new Set();
+async function udemySync(id){
+  const b = S.lib.books.find(x => x.id === id);
+  if (!b || !b.udemy || udemyBusy.has(id)) return;
+  if (!udemyExt()){
+    window.open(b.udemy, "_blank", "noopener");
+    toast("Para traer tu avance necesitas la extensión de Lincoyán en Chrome del computador. Te abrí el curso en Udemy.");
+    return;
+  }
+  udemyBusy.add(id); renderStudy(); toast("Leyendo tu avance en Udemy…");
+  let r;
+  try { r = await udemyAsk(b.udemy); } catch (e) { r = {ok: false, error: e.message}; }
+  udemyBusy.delete(id);
+  if (!r || !r.ok){ renderStudy(); toast(UDEMY_ERR[r && r.error] || `No se pudo leer el avance en Udemy${r && r.error ? ` (${r.error})` : ""}.`); return; }
+  const cur = S.lib.books.find(x => x.id === id); if (!cur) return;
+  const wasLessons = cur.unit === "lecciones" && cur.total > 0, delta = Math.round((r.done - (cur.current || 0)) * 100) / 100, logIt = wasLessons && delta > 0;
+  saveLib("books", l => {
+    const x = l.find(y => y.id === id); if (!x) return;
+    Object.assign(x, {kind: x.kind || "curso", unit: "lecciones", secs: r.secs, total: r.total, udemySync: new Date().toISOString(), udemyNext: r.next || null});
+    if (!logIt) x.current = Math.min(r.total, r.done);
+  });
+  if (logIt) logStudy(id, delta, 0, today());
+  const full = r.secs.filter(s => s.done === s.n).length;
+  toast(`Udemy: ${fmt(r.done)} de ${fmt(r.total)} lecciones (${fmt(r.done / r.total * 100)}%)${r.approx ? ", aproximado" : `, ${full} de ${r.secs.length} secciones completas`}${logIt ? `. Registré +${fmt(delta)} hoy` : ""}${!wasLessons && cur.total > 0 && cur.unit !== "lecciones" ? `. Pasé la unidad de ${cur.unit} a lecciones` : ""}.`);
+}
+// Línea y detalle por sección del avance traído de Udemy
+function udemyHTML(b){
+  if (!b.udemy) return "";
+  const busy = udemyBusy.has(b.id), secs = (b.secs || []).filter(s => s.done != null);
+  if (!b.udemySync) return `<div class="small muted" style="margin-top:4px">Curso de Udemy: toca "Actualizar desde Udemy" para traer el temario y tu avance.</div>`;
+  const when = new Date(b.udemySync), full = secs.filter(s => s.done >= s.n).length, cur = secs.find(s => s.done < s.n);
+  const whenTxt = `${fmtShort(ymd(when))}, ${when.toLocaleTimeString("es-CL", {hour: "2-digit", minute: "2-digit"})}`;
+  const line = `Udemy (${whenTxt}): ${secs.length ? `${full} de ${secs.length} secciones completas` : "avance aproximado"}${b.udemyNext ? `. Sigue: «${esc(b.udemyNext.t)}», en ${esc(b.udemyNext.sec)}` : cur ? "" : ". Terminado"}.`;
+  return `<div class="small muted" style="margin-top:4px">${busy ? `<span class="spin"></span> ` : ""}${line}</div>${secs.length ? `<details class="manual book-more"><summary>Secciones (${full} de ${secs.length})</summary>
+    <ol class="small" style="margin:6px 0 0;padding-left:1.4em">${secs.map(s => `<li style="${s.done >= s.n ? "color:var(--muted)" : s === cur ? "font-weight:600" : ""}">${esc(s.t)}: ${fmt(s.done)}/${fmt(s.n)}${s.min ? `, ${fmt(s.min)} min` : ""}${s.done >= s.n ? " ✓" : ""}</li>`).join("")}</ol></details>` : ""}`;
+}
 function bookLiHTML(b){
   const pct = b.total ? (b.current || 0) / b.total * 100 : 0, rate = bookRate(b.id), rem = Math.max(0, (b.total||0) - (b.current||0));
-  const eta = rem === 0 ? "terminado" : rate > 0 ? `termina aprox. el ${fmtShort(addDays(today(), Math.ceil(rem / rate)))}` : "sin ritmo reciente para proyectar";
+  const eta = !b.total ? "sin temario todavía" : rem === 0 ? "terminado" : rate > 0 ? `termina aprox. el ${fmtShort(addDays(today(), Math.ceil(rem / rate)))}` : "sin ritmo reciente para proyectar";
   const hue = [...String(b.title)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 7);
   const ini = String(b.title).split(/\s+/).filter(w => w.length > 2).slice(0, 2).map(w => w[0].toUpperCase()).join("") || String(b.title).slice(0, 1).toUpperCase();
   return `<li class="book" style="${b.archived ? "opacity:.6" : ""}"><span class="cover" style="--h:${hue}" aria-hidden="true">${esc(ini)}</span><div><div class="item-head"><strong>${esc(b.title)}</strong><span class="tag">${esc(b.kind)}</span>
-    <span class="act">${b.archived ? "" : `<button class="btn small" data-action="book-log" data-id="${b.id}">Registrar avance</button>`}<button class="btn small ghost" data-action="book-edit" data-id="${b.id}">Editar</button></span></div>
+    <span class="act">${b.udemy && !b.archived ? `<button class="btn small no-share" data-action="book-udemy" data-id="${b.id}" ${udemyBusy.has(b.id) ? "disabled" : ""}>Actualizar desde Udemy</button>` : ""}${b.archived ? "" : `<button class="btn small" data-action="book-log" data-id="${b.id}">Registrar avance</button>`}<button class="btn small ghost" data-action="book-edit" data-id="${b.id}">Editar</button></span></div>
     <div class="small muted">${fmt(b.current||0,1)} de ${fmt(b.total,1)} ${esc(b.unit)} (${fmt(pct)}%). Ritmo 14 días: ${fmt(rate,1)} ${esc(b.unit)}/día, ${eta}.</div>
-    <div class="bar" style="margin-top:6px"><i style="width:${clamp(pct,0,100)}%;background:var(--study)"></i></div>
+    <div class="bar" style="margin-top:6px"><i style="width:${clamp(pct,0,100)}%;background:var(--study)"></i></div>${udemyHTML(b)}
     <details class="manual book-more no-share"><summary>Más</summary><div class="row" style="margin-top:8px"><button class="btn small ghost" data-action="book-arch" data-id="${b.id}">${b.archived ? "Reactivar" : "Archivar"}</button><button class="btn small ghost danger" data-action="book-del" data-id="${b.id}">Borrar</button></div></details></div></li>`;
 }
 function renderStudy(){
@@ -7871,11 +7933,18 @@ const BOOK_FIELDS = b => [
   {name:"total", label:"Total (con temario, la suma de sus unidades)", value:b.total, num:true}, {name:"current", label:"Avance actual", value:b.current ?? 0, num:true},
   {name:"start", label:"Plan: fecha de inicio (opcional)", type:"date", value:b.start}, {name:"end", label:"Plan: terminarlo el", type:"date", value:b.end},
   {name:"exam", label:"Plan: fecha del examen (opcional)", type:"date", value:b.exam},
+  {name:"udemy", label:"Link del curso en Udemy (opcional; con la extensión de Chrome trae el temario y tu avance)", value:b.udemy},
   {name:"secs", label:"Temario (opcional): una sección por línea, con nombre; unidades; minutos de video", type:"textarea", rows:5, value:(b.secs || []).map(s => `${s.t}; ${s.n}${s.min ? `; ${s.min}` : ""}`).join("\n")}];
-// Valores del diálogo de libro o curso: lee el temario y deja el total como la suma de sus unidades
-function bookFromDialog(v){
-  const secs = v.secs.split("\n").map(l => l.split(";").map(x => x.trim())).filter(p => p[0] && num(p[1]) > 0).map(([t, n, min]) => ({t, n: num(n), ...(num(min) > 0 ? {min: num(min)} : {})}));
-  const out = {...v, secs, total: secs.length ? sum(secs, s => s.n) : v.total};
+// Valores del diálogo de libro o curso: lee el temario y deja el total como la suma de sus unidades.
+// Con el libro anterior (prev), conserva las clases completas por sección que trajo Udemy (secs[].done) si la sección sigue igual.
+function bookFromDialog(v, prev){
+  const secs = v.secs.split("\n").map(l => l.split(";").map(x => x.trim())).filter(p => p[0] && num(p[1]) > 0).map(([t, n, min]) => {
+    const o = prev && (prev.secs || []).find(s => s.t === t && s.n === num(n) && s.done != null);
+    return {t, n: num(n), ...(num(min) > 0 ? {min: num(min)} : {}), ...(o ? {done: o.done} : {})};
+  });
+  const out = {...v, secs, total: secs.length ? sum(secs, s => s.n) : v.total, udemy: udemyUrl(v.udemy)};
+  if (v.udemy && !out.udemy) toast("Ese link no es de un curso de Udemy (udemy.com/course/…): no lo guardé.");
+  if (!out.udemy) out.udemy = null;
   ["start", "end", "exam"].forEach(k => { if (!out[k]) out[k] = null; });
   return out;
 }
@@ -8463,8 +8532,14 @@ const actions = {
   "song-unload": () => { S.songLoaded = null; renderBass(); },
   "song-filter": el => { S.songF = el.dataset.v || ""; renderBass(); },
 
-  "book-new": () => openDialog("Agregar libro o curso", BOOK_FIELDS({}), v => { v = bookFromDialog(v); if (!v.title || !v.total){ toast("Falta el título o el total."); return; } saveLib("books", l => { l.push({id: uid(), ...v, current: v.current || 0}); }); }),
-  "book-edit": el => { const b = S.lib.books.find(x => x.id === el.dataset.id); openDialog("Editar", BOOK_FIELDS(b), v => { v = bookFromDialog(v); if (!v.total) v.total = b.total; saveLib("books", l => { Object.assign(l.find(x => x.id === b.id), v); }); }); },
+  "book-new": () => openDialog("Agregar libro o curso", BOOK_FIELDS({}), v => {
+    v = bookFromDialog(v);
+    if (!v.title || (!v.total && !v.udemy)){ toast("Falta el título o el total (o el link del curso en Udemy)."); return; }
+    const id = uid(); saveLib("books", l => { l.push({id, ...v, total: v.total || 0, current: v.current || 0}); });
+    if (v.udemy && udemyExt()) udemySync(id);
+  }),
+  "book-udemy": el => udemySync(el.dataset.id),
+  "book-edit": el => { const b = S.lib.books.find(x => x.id === el.dataset.id); openDialog("Editar", BOOK_FIELDS(b), v => { v = bookFromDialog(v, b); if (!v.total) v.total = b.total; saveLib("books", l => { Object.assign(l.find(x => x.id === b.id), v); }); }); },
   "book-arch": el => saveLib("books", l => { const b = l.find(x => x.id === el.dataset.id); b.archived = !b.archived; }),
   "book-del": el => confirmClick(el, () => saveLib("books", l => l.filter(x => x.id !== el.dataset.id))),
   "study-log": () => {

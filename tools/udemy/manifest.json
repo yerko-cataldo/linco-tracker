@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Lincoyán: avance de Udemy",
+  "version": "1.0.0",
+  "description": "Cuando lo pides desde Lincoyán, abre el curso en Udemy, lee tu avance con tu sesión y se lo entrega a la app.",
+  "minimum_chrome_version": "102",
+  "permissions": ["scripting"],
+  "host_permissions": ["https://*.udemy.com/*"],
+  "background": {"service_worker": "background.js"},
+  "content_scripts": [{
+    "matches": ["https://tracker.yerkolincoyan.cl/*", "https://jere.yerkolincoyan.cl/*", "http://localhost/*", "http://127.0.0.1/*"],
+    "js": ["app.js"],
+    "run_at": "document_start"
+  }]
+}
