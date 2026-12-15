@@ -8,7 +8,7 @@ Tracker personal de un solo usuario: nutrición, entreno, bajo eléctrico y estu
 - **Front** (`public/index.html`): un solo archivo con HTML, CSS y JS vanilla. No hay build, framework ni dependencias. Es instalable (`public/manifest.webmanifest`, íconos `public/img/galgo-*.png` generados con `tools/icono/icono.html`); Perfil → Uso de la app tiene el botón "Instalar app" (`renderInstall()`).
 - **D1 (SQLite)**: tablas `days`, `lib` y `ai_usage`, más las de finanzas (`movimientos`, `mov_detalle`, `inbox_raw`) y de notificaciones (`push_subs`, `push_log`). El esquema está en `migrations/`.
 - **Modelos**: la API de Anthropic (secreto `ANTHROPIC_API_KEY`). Claude Sonnet 5.5 para el agente, la revisión semanal y el tier `complex` (diagnóstico del día, resumen mensual de finanzas); Claude Haiku 5.5 para la extracción (registro rápido, desglose de comidas, alimentos, boletas), la propuesta del día, las fotos y el agente de compras. **Workers AI** (`@cf/meta/llama-4-scout-17b-16e-instruct`, `MODEL_FALLBACK`, tier gratis de 10.000 neurons diarios) es el respaldo cuando falta la key, se llega a `ANTHROPIC_BUDGET_USD` en el mes o Anthropic falla.
-- **Cloudflare Access**: login por código al correo. El Worker valida el JWT (`cf-access-jwt-assertion`) con `jose` en cada request, salvo en `/s/*` (vista compartida), que tiene una excepción Bypass en Access. El reloj (Galaxy Watch) entra con un service token de Access (policy Service Auth `reloj`): su JWT trae `common_name` en vez de `email` y el Worker lo acepta si coincide con `WATCH_CLIENT_ID` (solo en la instancia principal). `workers_dev` y `preview_urls` están desactivados.
+- **Cloudflare Access**: login por código al correo. El Worker valida el JWT (`cf-access-jwt-assertion`) con `jose` en cada request, salvo en `/s/*` (vista compartida), que tiene una excepción Bypass en Access. El reloj (Galaxy Watch) entra con un service token de Access (policy Service Auth `reloj`): su JWT trae `common_name` en vez de `email` y el Worker lo acepta si coincide con `WATCH_CLIENT_ID`. `workers_dev` y `preview_urls` están desactivados.
 
 ## Comandos
 
@@ -17,11 +17,8 @@ npm run dev                # local; requiere .dev.vars con DEV_BYPASS_AUTH=1
 npm run db:migrate:local   # aplica migraciones a la D1 local
 npm run db:migrate         # aplica migraciones a la D1 remota (solo si hay una nueva en migrations/)
 npx wrangler deploy        # despliega
-npx wrangler deploy --env jere   # despliega la instancia de Jere (el push a main no la actualiza)
 python tools/local/servidor.py   # local sin Node: sirve public/ e imita /api/state, /api/days, /api/lib, /api/import y /api/precio (Unimarc) con datos en tools/local/datos.json (--importar <exportación>.json carga tus datos)
 ```
-
-**Instancia de Jere** (`env.jere` en `wrangler.jsonc`): el mismo código, con su propio Worker (`lincoyan-jere`), su D1 (`lincoyan-jere`) y su dominio (`jere.yerkolincoyan.cl`). `ALLOWED_EMAIL` es su correo. Las migraciones se aplican aparte: `npx wrangler d1 migrations apply lincoyan-jere --env jere --remote`. No tiene `CF_ANALYTICS_TOKEN`, porque mostraría el uso de toda la cuenta. Comparte con la instancia principal los 10.000 neurons diarios de Workers AI.
 
 **Si `deploy` falla con "No access to the specified resource"**, es porque hay variables `CF_API_TOKEN` o `CF_ACCOUNT_ID` exportadas en la terminal (las usa el benchmark). Wrangler las toma en vez del login OAuth. Ejecuta `unset CF_API_TOKEN CF_ACCOUNT_ID` y repite.
 

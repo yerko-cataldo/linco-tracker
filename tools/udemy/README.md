@@ -31,7 +31,7 @@ Chrome en Android no acepta extensiones: en el teléfono, el botón solo abre el
 
 ## Cómo funciona
 
-- `app.js` corre en las páginas de Lincoyán (`tracker.` y `jere.yerkolincoyan.cl`, `localhost`): marca `<html data-lincoyan-udemy>`
+- `app.js` corre en las páginas de Lincoyán (`tracker.yerkolincoyan.cl` y `localhost`): marca `<html data-lincoyan-udemy>`
   para que la app sepa que está instalada y lleva los pedidos (`window.postMessage`) al service worker.
 - `background.js` solo atiende pedidos de esas páginas y solo abre links `*.udemy.com/course/…`. En la pestaña del curso ejecuta
   `readUdemy()`, que consulta como la web de Udemy:

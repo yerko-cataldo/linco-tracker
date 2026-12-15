@@ -3,7 +3,7 @@
    Si Udemy pide iniciar sesión o una verificación, deja la pestaña abierta y al frente para que la completes. */
 
 // Solo atiende pedidos de las páginas de Lincoyán
-const APP = [/^https:\/\/(tracker|jere)\.yerkolincoyan\.cl\//, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//];
+const APP = [/^https:\/\/tracker\.yerkolincoyan\.cl\//, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//];
 const KEEP_OPEN = new Set(["login", "challenge"]);
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {

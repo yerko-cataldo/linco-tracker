@@ -8,7 +8,7 @@
   "host_permissions": ["https://*.udemy.com/*"],
   "background": {"service_worker": "background.js"},
   "content_scripts": [{
-    "matches": ["https://tracker.yerkolincoyan.cl/*", "https://jere.yerkolincoyan.cl/*", "http://localhost/*", "http://127.0.0.1/*"],
+    "matches": ["https://tracker.yerkolincoyan.cl/*","http://localhost/*", "http://127.0.0.1/*"],
     "js": ["app.js"],
     "run_at": "document_start"
   }]
